@@ -506,15 +506,19 @@
             <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-700/70 flex items-center justify-between bg-gradient-to-r from-emerald-500/5 via-transparent to-indigo-500/5">
               <div class="flex items-center gap-2.5">
                 <span class="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-mono text-xs font-extrabold flex items-center justify-center shadow-sm">04</span>
-                <h2 class="text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">Delivery Address &amp; Contact</h2>
+                <h2 id="delivery-step-title" class="text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">Delivery Address &amp; Contact</h2>
               </div>
-              <span class="text-[11px] font-mono font-bold text-indigo-600 dark:text-cyan-400 bg-indigo-500/10 px-2.5 py-0.5 rounded-full border border-indigo-500/20">
+              <span data-delivery-only class="text-[11px] font-mono font-bold text-indigo-600 dark:text-cyan-400 bg-indigo-500/10 px-2.5 py-0.5 rounded-full border border-indigo-500/20">
                 <i class="fa-solid fa-truck-fast mr-1"></i>100% Doorstep Fulfillment
               </span>
             </div>
 
             <div class="p-6 space-y-5">
-              <div class="p-4 rounded-xl border border-indigo-500/30 bg-gradient-to-r from-indigo-500/10 via-violet-500/5 to-cyan-500/10 flex items-start justify-between gap-3">
+              <div id="test-mode-banner" class="hidden p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+                <i class="fa-solid fa-flask text-amber-500 mt-0.5"></i>
+                <span><strong>Test mode is on.</strong> No address or payment needed: your order goes straight to the shop's printer.</span>
+              </div>
+              <div data-delivery-only class="p-4 rounded-xl border border-indigo-500/30 bg-gradient-to-r from-indigo-500/10 via-violet-500/5 to-cyan-500/10 flex items-start justify-between gap-3">
                 <div class="flex items-start gap-3">
                   <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center flex-shrink-0 shadow-neon-indigo">
                     <i class="fa-solid fa-motorcycle text-sm"></i>
@@ -541,7 +545,7 @@
               </div>
 
               <!-- GPS Auto Detect Location Action Bar -->
-              <div class="pt-2">
+              <div data-delivery-only class="pt-2">
                 <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-gradient-to-r from-indigo-500/10 via-violet-500/5 to-cyan-500/10 border border-indigo-500/25">
                   <div class="flex items-center gap-2">
                     <span class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-xs shrink-0 shadow-sm">
@@ -571,7 +575,7 @@
                 </div>
               </div>
 
-              <div class="space-y-3.5 pt-2 border-t border-slate-100 dark:border-slate-700/70">
+              <div data-delivery-only class="space-y-3.5 pt-2 border-t border-slate-100 dark:border-slate-700/70">
                 <div>
                   <div class="flex items-center justify-between mb-1">
                     <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300">Complete Doorstep Delivery Address <span class="text-rose-500">*</span></label>
@@ -710,8 +714,8 @@
             </div>
 
             <button id="btn-checkout" onclick="initiateCheckout()" class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white font-extrabold text-xs uppercase tracking-wider shadow-neon-indigo transition-all flex items-center justify-center gap-2.5 active:scale-[0.99]">
-              <i class="fa-solid fa-qrcode text-sm"></i>
-              <span>Continue to Payment</span>
+              <i id="btn-checkout-icon" class="fa-solid fa-qrcode text-sm"></i>
+              <span id="btn-checkout-label">Continue to Payment</span>
               <i class="fa-solid fa-arrow-right text-xs ml-auto"></i>
             </button>
           </div>
@@ -1175,7 +1179,7 @@
         
         <!-- Shop Branding & UPI Configuration -->
         <div class="p-3.5 rounded-2xl bg-indigo-500/5 border border-indigo-500/20 space-y-3">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-indigo-600 dark:text-cyan-400 font-extrabold">1. Shop &amp; Payment<//div>
+          <div class="text-[10px] font-mono uppercase tracking-wider text-indigo-600 dark:text-cyan-400 font-extrabold">1. Shop &amp; Payment</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Shop Brand Name</label>
@@ -1187,6 +1191,13 @@
             </div>
           </div>
         </div>
+        <label class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3 cursor-pointer">
+          <input type="checkbox" id="cfg-test-mode" class="mt-0.5 w-4 h-4 accent-amber-500">
+          <span>
+            <span class="block font-extrabold text-slate-900 dark:text-white">Test mode (print directly)</span>
+            <span class="block text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">Customers skip the address and payment steps. Every order goes straight to the print queue, and the print agent on the shop PC prints it. Turn this off when you start taking real orders.</span>
+          </span>
+        </label>
         <div class="p-3.5 rounded-2xl bg-amber-500/5 border border-amber-500/20 text-[11px] text-slate-600 dark:text-slate-300">
           <i class="fa-solid fa-key text-amber-500 mr-1"></i>
           Staff PINs and the Razorpay keys are set on the server in <code class="font-mono">backend/.env</code>, so they can't be read from this page.
@@ -1194,7 +1205,7 @@
 
         <!-- Print & Delivery Tariffs -->
         <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-obsidian-900 border border-slate-200 dark:border-slate-700 space-y-3">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-extrabold">2. Prices<//div>
+          <div class="text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-extrabold">2. Prices</div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label class="block font-bold mb-1">B&amp;W 1-Side (₹)</label>
@@ -1353,6 +1364,7 @@
       staffPin: null,
       backendOnline: false,
       razorpayEnabled: false,
+      testMode: false,
       pageRangeMode: 'all',
       pageRangeSpec: 'All',
       rangeError: null,
@@ -1870,6 +1882,8 @@
       appState.shopName = s.shop_name || 'PrintFlow';
       appState.upiId = s.upi_id || '';
       appState.razorpayEnabled = !!s.razorpay_enabled;
+      appState.testMode = !!s.test_mode;
+      applyTestModeUi();
       const r = s.rates || {};
       appState.rates = {
         bwPage: Number(r.bw_page ?? appState.rates.bwPage),
@@ -1885,6 +1899,17 @@
       };
       document.title = `${appState.shopName} — Print & Doorstep Delivery`;
       updateStudioState();
+    }
+
+    function applyTestModeUi() {
+      const on = appState.testMode;
+      document.querySelectorAll('[data-delivery-only]').forEach(el => el.classList.toggle('hidden', on));
+      document.getElementById('test-mode-banner')?.classList.toggle('hidden', !on);
+      const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+      setText('delivery-step-title', on ? 'Your Contact Details' : 'Delivery Address & Contact');
+      setText('btn-checkout-label', on ? 'Send to Printer (Test)' : 'Continue to Payment');
+      const icon = document.getElementById('btn-checkout-icon');
+      if (icon) icon.className = on ? 'fa-solid fa-print text-sm' : 'fa-solid fa-qrcode text-sm';
     }
 
     async function loadShopSettings() {
@@ -2099,7 +2124,7 @@
       const bindingPerCopy = { none: 0, staple: rates.stapleBinding, spiral: rates.spiralBinding, wiro: rates.wiroBinding, hard: rates.hardBinding }[binding] || 0;
       const bindingCost = activePages > 0 ? bindingPerCopy * copies : 0;
       const itemsCost = printCost + bindingCost;
-      const deliveryCost = activePages === 0 ? 0 : (itemsCost >= rates.freeDeliveryThreshold ? 0 : rates.deliveryFee);
+      const deliveryCost = (activePages === 0 || appState.testMode) ? 0 : (itemsCost >= rates.freeDeliveryThreshold ? 0 : rates.deliveryFee);
       const subtotal = itemsCost + deliveryCost;
       const gst = +(subtotal * 0.05).toFixed(2);
       const total = +(subtotal + gst).toFixed(2);
@@ -2291,8 +2316,12 @@
       if (appState.rangeError) return showToast(appState.rangeError, 'error');
       if (!form.customer_name) return showToast('Please enter the recipient name.', 'error');
       if (!/^[6-9]\d{9}$/.test(phoneDigits)) return showToast('Please enter a valid 10-digit mobile number.', 'error');
-      if (!form.address) return showToast('Please enter your delivery address.', 'error');
-      if (!/^\d{6}$/.test(form.pincode.replace(/\D/g, ''))) return showToast('Please enter a valid 6-digit pincode.', 'error');
+      if (appState.testMode) {
+        form.address = ''; form.landmark = ''; form.pincode = '';
+      } else {
+        if (!form.address) return showToast('Please enter your delivery address.', 'error');
+        if (!/^\d{6}$/.test(form.pincode.replace(/\D/g, ''))) return showToast('Please enter a valid 6-digit pincode.', 'error');
+      }
 
       const btn = document.getElementById('btn-checkout');
       const original = btn ? btn.innerHTML : '';
@@ -2307,6 +2336,10 @@
           phone: phoneDigits,
           customerName: form.customer_name
         };
+        if (res.test_mode) {
+          showOrderPlaced('Test order sent to the print queue. It will print shortly.');
+          return;
+        }
         if (Math.abs(appState.checkout.amount - appState.currentCalculatedTotal) > 0.01) {
           showToast(`Price updated to ₹${appState.checkout.amount.toFixed(2)} using the shop's current rates.`, 'info');
         }
@@ -2903,6 +2936,8 @@
       set('cfg-hard', r.hardBinding);
       set('cfg-delivery', r.deliveryFee);
       set('cfg-free-threshold', r.freeDeliveryThreshold);
+      const tm = document.getElementById('cfg-test-mode');
+      if (tm) tm.checked = appState.testMode;
       document.getElementById('price-modal').classList.remove('hidden');
     }
 
@@ -2921,7 +2956,8 @@
           color_page: num('cfg-color'), color_duplex: num('cfg-color-duplex'),
           staple: num('cfg-staple'), spiral: num('cfg-spiral'), wiro: num('cfg-wiro'), hard: num('cfg-hard'),
           delivery_fee: num('cfg-delivery'), free_delivery_threshold: num('cfg-free-threshold')
-        }
+        },
+        test_mode: !!document.getElementById('cfg-test-mode')?.checked
       };
       if (Object.values(body.rates).some(v => !Number.isFinite(v) || v < 0)) {
         return showToast('Every price must be a number of 0 or more.', 'error');
@@ -2931,7 +2967,7 @@
       try {
         applySettings(await api('/api/admin/settings', { method: 'PUT', body, pin: appState.staffPin }));
         closePriceModal();
-        showToast('Shop settings saved. New prices apply to new orders.', 'success');
+        showToast(appState.testMode ? 'Saved. Test mode is ON: orders skip address and payment.' : 'Shop settings saved. New prices apply to new orders.', 'success');
       } catch (err) {
         if (!handleStaffAuthError(err)) showToast(err.message, 'error');
       } finally {

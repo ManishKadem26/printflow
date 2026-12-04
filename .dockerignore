@@ -6,3 +6,4 @@ backend/tests/
 .claude/
 .git/
 *.bak
+print_agent/

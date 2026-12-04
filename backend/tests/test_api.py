@@ -318,3 +318,45 @@ def test_upload_url_restricts_file_types(env):
     assert client.get("/api/upload-url", params={"filename": "evil.exe"}).status_code == 400
     r = client.get("/api/upload-url", params={"filename": "Report.PDF"}).json()
     assert main.FILE_KEY_RE.fullmatch(r["file_key"]) and r["content_type"] == "application/pdf"
+
+
+def test_address_required_unless_test_mode(env):
+    main, client, db, s3 = load_app(env)
+    assert client.post("/api/orders", json=order_body(s3, address="", pincode="")).status_code == 422
+    body = {"shop_name": "PrintFlow", "upi_id": "", "rates": main.DEFAULT_RATES, "test_mode": True}
+    assert client.put("/api/admin/settings", json=body, headers={"X-Staff-Pin": OWNER_PIN}).status_code == 200
+    assert client.get("/api/settings").json()["test_mode"] is True
+    r = client.post("/api/orders", json=order_body(s3, address="", pincode=""))
+    assert r.status_code == 200, r.text
+    assert r.json()["test_mode"] is True and r.json()["razorpay_order_id"] is None
+    row = db.db["orders"][0]
+    assert row["order_status"] == "Order Received" and row["paid_at"]  # straight to the print queue
+
+
+def test_print_agent_queue_claim_done(env):
+    main, client, db, s3 = load_app(env)
+    worker = {"X-Staff-Pin": WORKER_PIN}
+    oid = client.post("/api/orders", json=order_body(s3)).json()["order_id"]
+    key = db.db["orders"][0]["file_key"]
+    assert client.get("/api/agent/queue").status_code == 401
+    assert client.get("/api/agent/queue", headers=worker).json()["jobs"] == []  # unpaid orders never print
+
+    client.post(f"/api/orders/{oid}/utr", json={"phone": "9876543210", "utr": "999988887777"})
+    client.patch(f"/api/admin/orders/{oid}", json={"status": "Order Received"}, headers=worker)
+    jobs = client.get("/api/agent/queue", headers=worker).json()["jobs"]
+    assert len(jobs) == 1 and jobs[0]["id"] == oid and jobs[0]["files"][0]["ext"] == "pdf"
+    assert jobs[0]["files"][0]["url"].startswith("https://r2.test/")
+
+    assert client.post(f"/api/agent/orders/{oid}/claim", headers=worker).status_code == 200
+    assert client.post(f"/api/agent/orders/{oid}/claim", headers=worker).status_code == 409  # never twice
+    assert client.get("/api/agent/queue", headers=worker).json()["jobs"] == []
+
+    # a failed print goes back to the queue with the file kept
+    assert client.post(f"/api/agent/orders/{oid}/failed", json={"error": "paper jam"}, headers=worker).status_code == 200
+    assert key in s3.objects and db.db["orders"][0]["order_status"] == "Order Received"
+
+    client.post(f"/api/agent/orders/{oid}/claim", headers=worker)
+    r = client.post(f"/api/agent/orders/{oid}/done", json={"printer": "Canon iR6575"}, headers=worker)
+    assert r.status_code == 200
+    assert db.db["orders"][0]["order_status"] == "Binding & QC"
+    assert key not in s3.objects and db.db["orders"][0]["file_status"] == "PURGED"

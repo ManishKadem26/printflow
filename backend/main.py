@@ -117,7 +117,7 @@ DEFAULT_RATES = {
     "delivery_fee": 40.0,
     "free_delivery_threshold": 499.0,
 }
-DEFAULT_SETTINGS = {"shop_name": "PrintFlow", "upi_id": "", "rates": DEFAULT_RATES}
+DEFAULT_SETTINGS = {"shop_name": "PrintFlow", "upi_id": "", "rates": DEFAULT_RATES, "test_mode": False}
 GST_RATE = 0.05
 
 
@@ -198,16 +198,21 @@ def owner_role(role: str = Depends(staff_role)) -> str:
 # Settings & pricing
 # ---------------------------------------------------------------------------
 def load_settings() -> dict:
-    try:
-        res = supabase.table("shop_settings").select("shop_name, upi_id, rates").eq("id", 1).limit(1).execute()
-        row = res.data[0] if res.data else {}
-    except Exception:
-        row = {}
+    row = {}
+    # test_mode needs database/migrations/003_test_mode.sql; fall back if it hasn't been run yet.
+    for columns in ("shop_name, upi_id, rates, test_mode", "shop_name, upi_id, rates"):
+        try:
+            res = supabase.table("shop_settings").select(columns).eq("id", 1).limit(1).execute()
+            row = res.data[0] if res.data else {}
+            break
+        except Exception:
+            continue
     rates = {**DEFAULT_RATES, **{k: float(v) for k, v in (row.get("rates") or {}).items() if k in DEFAULT_RATES}}
     return {
         "shop_name": row.get("shop_name") or DEFAULT_SETTINGS["shop_name"],
         "upi_id": row.get("upi_id") or DEFAULT_SETTINGS["upi_id"],
         "rates": rates,
+        "test_mode": bool(row.get("test_mode")),
     }
 
 
@@ -273,10 +278,10 @@ class OrderFile(BaseModel):
 class OrderCreate(BaseModel):
     customer_name: str = Field(min_length=1, max_length=80)
     phone: str
-    address: str = Field(min_length=3, max_length=300)
+    address: str = Field(default="", max_length=300)   # required unless the shop is in test mode
     landmark: str = Field(default="", max_length=150)
     city: str = Field(default="", max_length=80)
-    pincode: str
+    pincode: str = ""
     instructions: str = Field(default="", max_length=500)
     files: list[OrderFile] = Field(min_length=1, max_length=20)
     page_range_mode: Literal["all", "custom"] = "all"
@@ -302,7 +307,7 @@ class OrderCreate(BaseModel):
     @classmethod
     def six_digit_pin(cls, v: str) -> str:
         digits = re.sub(r"\D", "", v)
-        if not re.fullmatch(r"\d{6}", digits):
+        if digits and not re.fullmatch(r"\d{6}", digits):
             raise ValueError("enter a valid 6-digit pincode")
         return digits
 
@@ -356,6 +361,7 @@ class SettingsUpdate(BaseModel):
     shop_name: str = Field(min_length=1, max_length=60)
     upi_id: str = Field(max_length=100)
     rates: RatesUpdate
+    test_mode: bool = False
 
     @field_validator("upi_id")
     @classmethod
@@ -451,6 +457,13 @@ def generate_r2_upload_url(request: Request, filename: str, content_type: str = 
 def create_order(order: OrderCreate, request: Request):
     """Create an order in 'Awaiting Payment' with a server-computed price."""
     order_limiter.check(client_ip(request))
+    settings = load_settings()
+    test_mode = settings["test_mode"]
+    if not test_mode:
+        if len(order.address) < 3:
+            raise HTTPException(status_code=422, detail="Please enter your delivery address.")
+        if not order.pincode:
+            raise HTTPException(status_code=422, detail="Please enter a valid 6-digit pincode.")
 
     for f in order.files:
         try:
@@ -469,11 +482,11 @@ def create_order(order: OrderCreate, request: Request):
         effective_pages = total_doc_pages
         page_range_spec = f"1-{total_doc_pages}"
 
-    settings = load_settings()
     quote = compute_quote(
         effective_pages=effective_pages, n_up=order.n_up_layout, copies=order.copies,
         color=order.color_mode == "color", duplex=order.sides == "double",
-        binding=order.binding, rates=settings["rates"],
+        binding=order.binding,
+        rates={**settings["rates"], "delivery_fee": 0.0} if test_mode else settings["rates"],  # test orders: collect at shop
     )
 
     first = order.files[0]
@@ -498,14 +511,16 @@ def create_order(order: OrderCreate, request: Request):
         "paper_size": order.paper_size,
         "paper_gsm": order.paper_gsm,
         "binding": order.binding.upper(),
-        "address": ", ".join(p for p in [order.address, order.city] if p),
+        "address": "Test order (collect at shop)" if test_mode else ", ".join(p for p in [order.address, order.city] if p),
         "landmark": order.landmark,
         "pincode": order.pincode,
         "instructions": order.instructions,
         "total_amount": quote["total"],
-        "utr_number": "",
-        "order_status": STATUS_AWAITING_PAYMENT,
+        "utr_number": "TEST" if test_mode else "",
+        "order_status": PRODUCTION_STAGES[0] if test_mode else STATUS_AWAITING_PAYMENT,
     }
+    if test_mode:  # no payment step: straight into the print queue
+        row["paid_at"] = datetime.now(timezone.utc).isoformat()
 
     for _ in range(3):
         row["id"] = f"PF-{uuid.uuid4().hex[:6].upper()}"
@@ -518,8 +533,9 @@ def create_order(order: OrderCreate, request: Request):
     else:
         raise HTTPException(status_code=500, detail="Could not allocate an order ID. Please try again.")
 
-    response = {"order_id": row["id"], "amount": quote["total"], "quote": quote, "razorpay_order_id": None}
-    if RAZORPAY_ENABLED:
+    response = {"order_id": row["id"], "amount": quote["total"], "quote": quote, "razorpay_order_id": None,
+                "test_mode": test_mode, "status": row["order_status"]}
+    if RAZORPAY_ENABLED and not test_mode:
         try:
             rzp = razorpay_request("POST", "/orders", {"amount": int(round(quote["total"] * 100)), "currency": "INR", "receipt": row["id"]})
             supabase.table("orders").update({"razorpay_order_id": rzp["id"]}).eq("id", row["id"]).execute()
@@ -620,8 +636,16 @@ def update_order(order_id: str, body: OrderUpdate, role: str = Depends(staff_rol
 @app.put("/api/admin/settings")
 def update_settings(body: SettingsUpdate, role: str = Depends(owner_role)):
     row = {"id": 1, "shop_name": body.shop_name.strip(), "upi_id": body.upi_id, "rates": body.rates.model_dump(),
-           "updated_at": datetime.now(timezone.utc).isoformat()}
-    supabase.table("shop_settings").upsert(row).execute()
+           "test_mode": body.test_mode, "updated_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        supabase.table("shop_settings").upsert(row).execute()
+    except Exception as e:
+        if "test_mode" not in str(e):
+            raise
+        if body.test_mode:
+            raise HTTPException(status_code=409, detail="Test mode needs a database update first: run database/migrations/003_test_mode.sql in Supabase.") from e
+        row.pop("test_mode")
+        supabase.table("shop_settings").upsert(row).execute()
     return get_public_settings()
 
 
@@ -664,6 +688,79 @@ def download_and_auto_purge(order_id: str, background_tasks: BackgroundTasks, ro
     background_tasks.add_task(purge_files, [f["key"] for f in files], order_id)
     return StreamingResponse(body, media_type="application/octet-stream",
                              headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+# ---------------------------------------------------------------------------
+# Print agent (print_agent/print_agent.py on the shop PC). Uses the staff PIN.
+# ---------------------------------------------------------------------------
+class PrintDone(BaseModel):
+    printer: str = Field(default="", max_length=120)
+
+
+class PrintFailed(BaseModel):
+    error: str = Field(default="", max_length=300)
+
+
+def print_job_view(o: dict) -> dict:
+    files = order_files(o)
+    return {
+        "id": o["id"],
+        "customer_name": o.get("customer_name"),
+        "created_at": o.get("created_at"),
+        "color_mode": o.get("color_mode"),
+        "sides": o.get("sides"),
+        "copies": o.get("copies") or 1,
+        "paper_size": o.get("paper_size"),
+        "orientation": o.get("orientation"),
+        "n_up_layout": o.get("n_up_layout") or 1,
+        "page_range_mode": o.get("page_range_mode"),
+        "page_range_spec": o.get("page_range_spec"),
+        "binding": o.get("binding"),
+        "instructions": o.get("instructions"),
+        "files": [{"name": f.get("name") or "document", "pages": f.get("pages"),
+                   "ext": f["key"].rsplit(".", 1)[-1],
+                   "url": s3_client.generate_presigned_url(ClientMethod="get_object",
+                                                           Params={"Bucket": BUCKET_NAME, "Key": f["key"]}, ExpiresIn=900)}
+                  for f in files],
+    }
+
+
+@app.get("/api/agent/queue")
+def print_queue(role: str = Depends(staff_role)):
+    """Paid orders whose files are still in storage and that nobody has started printing."""
+    res = (supabase.table("orders").select("*").eq("order_status", PRODUCTION_STAGES[0]).eq("file_status", "IN CLOUD")
+           .order("created_at").limit(20).execute())
+    return {"jobs": [print_job_view(o) for o in (res.data or [])]}
+
+
+@app.post("/api/agent/orders/{order_id}/claim")
+def claim_print_job(order_id: str, role: str = Depends(staff_role)):
+    """Move an order to 'Printing in Progress' only if it is still waiting, so it is never printed twice."""
+    res = (supabase.table("orders").update({"order_status": PRODUCTION_STAGES[1]})
+           .eq("id", order_id).eq("order_status", PRODUCTION_STAGES[0]).eq("file_status", "IN CLOUD").execute())
+    if not res.data:
+        raise HTTPException(status_code=409, detail="This order is no longer waiting to be printed.")
+    return {"id": order_id, "order_status": PRODUCTION_STAGES[1]}
+
+
+@app.post("/api/agent/orders/{order_id}/done")
+def finish_print_job(order_id: str, body: PrintDone, background_tasks: BackgroundTasks, role: str = Depends(staff_role)):
+    order = get_order(order_id)
+    if order.get("order_status") != PRODUCTION_STAGES[1]:
+        raise HTTPException(status_code=409, detail="This order is not being printed.")
+    supabase.table("orders").update({"order_status": PRODUCTION_STAGES[2]}).eq("id", order_id).execute()
+    background_tasks.add_task(purge_files, [f["key"] for f in order_files(order)], order_id)
+    return {"id": order_id, "order_status": PRODUCTION_STAGES[2], "printer": body.printer}
+
+
+@app.post("/api/agent/orders/{order_id}/failed")
+def fail_print_job(order_id: str, body: PrintFailed, role: str = Depends(staff_role)):
+    """Put the order back in the queue (files kept) so staff can retry or download it by hand."""
+    res = (supabase.table("orders").update({"order_status": PRODUCTION_STAGES[0]})
+           .eq("id", order_id).eq("order_status", PRODUCTION_STAGES[1]).execute())
+    if not res.data:
+        raise HTTPException(status_code=409, detail="This order is not being printed.")
+    return {"id": order_id, "order_status": PRODUCTION_STAGES[0]}
 
 
 # ---------------------------------------------------------------------------

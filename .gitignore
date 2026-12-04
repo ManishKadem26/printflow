@@ -4,3 +4,6 @@ backend/.venv/
 __pycache__/
 .claude/settings.local.json
 .claude/
+print_agent/config.ini
+print_agent/print_agent.log
+print_agent/SumatraPDF*.exe

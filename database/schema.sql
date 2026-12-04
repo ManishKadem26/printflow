@@ -47,6 +47,7 @@ create table if not exists public.shop_settings (
   shop_name text not null default 'PrintFlow',
   upi_id text not null default '',
   rates jsonb not null default '{}'::jsonb,
+  test_mode boolean not null default false,   -- true: no address / payment, orders go straight to printing
   updated_at timestamp with time zone default now()
 );
 insert into public.shop_settings (id) values (1) on conflict (id) do nothing;
